@@ -139,7 +139,8 @@ RreqHeader::RreqHeader(uint8_t flags,
       m_dst(dst),
       m_dstSeqNo(dstSeqNo),
       m_origin(origin),
-      m_originSeqNo(originSeqNo)
+      m_originSeqNo(originSeqNo),
+      m_spectrumMetric(0)
 {
 }
 
@@ -164,7 +165,7 @@ RreqHeader::GetInstanceTypeId() const
 uint32_t
 RreqHeader::GetSerializedSize() const
 {
-    return 23;
+    return 27;
 }
 
 void
@@ -178,6 +179,7 @@ RreqHeader::Serialize(Buffer::Iterator i) const
     i.WriteHtonU32(m_dstSeqNo);
     WriteTo(i, m_origin);
     i.WriteHtonU32(m_originSeqNo);
+    i.WriteHtonU32(m_spectrumMetric);
 }
 
 uint32_t
@@ -192,6 +194,7 @@ RreqHeader::Deserialize(Buffer::Iterator start)
     m_dstSeqNo = i.ReadNtohU32();
     ReadFrom(i, m_origin);
     m_originSeqNo = i.ReadNtohU32();
+    m_spectrumMetric = i.ReadNtohU32();
 
     uint32_t dist = i.GetDistanceFrom(start);
     NS_ASSERT(dist == GetSerializedSize());
@@ -206,6 +209,7 @@ RreqHeader::Print(std::ostream& os) const
     os << " source: ipv4 " << m_origin << " sequence number " << m_originSeqNo;
     os << " flags: Gratuitous RREP " << (*this).GetGratuitousRrep() << " Destination only "
        << (*this).GetDestinationOnly() << " Unknown sequence number " << (*this).GetUnknownSeqno();
+    os << " spectrum metric " << m_spectrumMetric;
 }
 
 std::ostream&
@@ -213,6 +217,18 @@ operator<<(std::ostream& os, const RreqHeader& h)
 {
     h.Print(os);
     return os;
+}
+
+void
+RreqHeader::SetSpectrumMetric(uint32_t metric)
+{
+    m_spectrumMetric = metric;
+}
+
+uint32_t
+RreqHeader::GetSpectrumMetric() const
+{
+    return m_spectrumMetric;
 }
 
 void
@@ -277,7 +293,8 @@ RreqHeader::operator==(const RreqHeader& o) const
 {
     return (m_flags == o.m_flags && m_reserved == o.m_reserved && m_hopCount == o.m_hopCount &&
             m_requestID == o.m_requestID && m_dst == o.m_dst && m_dstSeqNo == o.m_dstSeqNo &&
-            m_origin == o.m_origin && m_originSeqNo == o.m_originSeqNo);
+            m_origin == o.m_origin && m_originSeqNo == o.m_originSeqNo &&
+            m_spectrumMetric == o.m_spectrumMetric);
 }
 
 //-----------------------------------------------------------------------------
@@ -295,7 +312,8 @@ RrepHeader::RrepHeader(uint8_t prefixSize,
       m_hopCount(hopCount),
       m_dst(dst),
       m_dstSeqNo(dstSeqNo),
-      m_origin(origin)
+      m_origin(origin),
+      m_spectrumMetric(0)
 {
     m_lifeTime = uint32_t(lifeTime.GetMilliSeconds());
 }
@@ -321,7 +339,7 @@ RrepHeader::GetInstanceTypeId() const
 uint32_t
 RrepHeader::GetSerializedSize() const
 {
-    return 19;
+    return 23;
 }
 
 void
@@ -334,6 +352,7 @@ RrepHeader::Serialize(Buffer::Iterator i) const
     i.WriteHtonU32(m_dstSeqNo);
     WriteTo(i, m_origin);
     i.WriteHtonU32(m_lifeTime);
+    i.WriteHtonU32(m_spectrumMetric);
 }
 
 uint32_t
@@ -348,6 +367,7 @@ RrepHeader::Deserialize(Buffer::Iterator start)
     m_dstSeqNo = i.ReadNtohU32();
     ReadFrom(i, m_origin);
     m_lifeTime = i.ReadNtohU32();
+    m_spectrumMetric = i.ReadNtohU32();
 
     uint32_t dist = i.GetDistanceFrom(start);
     NS_ASSERT(dist == GetSerializedSize());
@@ -363,7 +383,8 @@ RrepHeader::Print(std::ostream& os) const
         os << " prefix size " << m_prefixSize;
     }
     os << " source ipv4 " << m_origin << " lifetime " << m_lifeTime
-       << " acknowledgment required flag " << (*this).GetAckRequired();
+       << " acknowledgment required flag " << (*this).GetAckRequired() << " spectrum metric "
+       << m_spectrumMetric;
 }
 
 void
@@ -415,7 +436,19 @@ RrepHeader::operator==(const RrepHeader& o) const
 {
     return (m_flags == o.m_flags && m_prefixSize == o.m_prefixSize && m_hopCount == o.m_hopCount &&
             m_dst == o.m_dst && m_dstSeqNo == o.m_dstSeqNo && m_origin == o.m_origin &&
-            m_lifeTime == o.m_lifeTime);
+            m_lifeTime == o.m_lifeTime && m_spectrumMetric == o.m_spectrumMetric);
+}
+
+void
+RrepHeader::SetSpectrumMetric(uint32_t metric)
+{
+    m_spectrumMetric = metric;
+}
+
+uint32_t
+RrepHeader::GetSpectrumMetric() const
+{
+    return m_spectrumMetric;
 }
 
 void
@@ -428,6 +461,7 @@ RrepHeader::SetHello(Ipv4Address origin, uint32_t srcSeqNo, Time lifetime)
     m_dstSeqNo = srcSeqNo;
     m_origin = origin;
     m_lifeTime = lifetime.GetMilliSeconds();
+    m_spectrumMetric = 0;
 }
 
 std::ostream&

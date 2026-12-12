@@ -121,6 +121,8 @@ std::ostream& operator<<(std::ostream& os, const TypeHeader& h);
   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
   |                  Originator Sequence Number                   |
   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+  |                    Spectrum Metric (extension)                 |
+  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
   \endverbatim
 */
 class RreqHeader : public Header
@@ -167,6 +169,17 @@ class RreqHeader : public Header
     {
         m_hopCount = count;
     }
+
+    /**
+     * Set the path spectrum availability metric (higher is better).
+     * This is a project extension; RFC 3561 RREQ has no such field.
+     * @param metric the bottleneck spectrum metric advertised so far
+     */
+    void SetSpectrumMetric(uint32_t metric);
+    /**
+     * @return the path spectrum availability metric
+     */
+    uint32_t GetSpectrumMetric() const;
 
     /**
      * @brief Get the hop count
@@ -315,6 +328,7 @@ class RreqHeader : public Header
     uint32_t m_dstSeqNo;    ///< Destination Sequence Number
     Ipv4Address m_origin;   ///< Originator IP Address
     uint32_t m_originSeqNo; ///< Source Sequence Number
+    uint32_t m_spectrumMetric;  ///< Spectrum availability metric
 };
 
 /**
@@ -340,6 +354,8 @@ std::ostream& operator<<(std::ostream& os, const RreqHeader&);
   |                    Originator IP address                      |
   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
   |                           Lifetime                            |
+  +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+  |                    Spectrum Metric (extension)                 |
   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
   \endverbatim
 */
@@ -396,6 +412,7 @@ class RrepHeader : public Header
      * @brief Set the destination address
      * @param a the destination address
      */
+
     void SetDst(Ipv4Address a)
     {
         m_dst = a;
@@ -457,6 +474,16 @@ class RrepHeader : public Header
      */
     Time GetLifeTime() const;
 
+    /**
+     * Set the path spectrum availability metric copied from the RREQ that this RREP answers.
+     * @param metric the bottleneck spectrum metric
+     */
+    void SetSpectrumMetric(uint32_t metric);
+    /**
+     * @return the path spectrum availability metric
+     */
+    uint32_t GetSpectrumMetric() const;
+
     // Flags
     /**
      * @brief Set the ack required flag
@@ -501,8 +528,9 @@ class RrepHeader : public Header
     uint8_t m_hopCount;   ///< Hop Count
     Ipv4Address m_dst;    ///< Destination IP Address
     uint32_t m_dstSeqNo;  ///< Destination Sequence Number
-    Ipv4Address m_origin; ///< Source IP Address
-    uint32_t m_lifeTime;  ///< Lifetime (in milliseconds)
+    Ipv4Address m_origin;      ///< Source IP Address
+    uint32_t m_lifeTime;       ///< Lifetime (in milliseconds)
+    uint32_t m_spectrumMetric; ///< Path spectrum availability metric
 };
 
 /**

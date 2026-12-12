@@ -157,6 +157,9 @@ RoutingProtocol::RoutingProtocol()
       m_destinationOnly(false),
       m_gratuitousReply(true),
       m_enableHello(false),
+      m_enableBroadcast(true),
+      m_enableSpectrumAware(false),
+      m_spectrumMetric(1000),
       m_routingTable(m_deletePeriod),
       m_queue(m_maxQueueLen, m_maxQueueTime),
       m_requestId(0),
@@ -323,6 +326,20 @@ RoutingProtocol::GetTypeId()
                           MakeBooleanAccessor(&RoutingProtocol::SetBroadcastEnable,
                                               &RoutingProtocol::GetBroadcastEnable),
                           MakeBooleanChecker())
+            .AddAttribute("EnableSpectrumAware",
+                          "Use path spectrum availability as a tie-breaker after AODV sequence "
+                          "numbers and hop count.",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&RoutingProtocol::SetSpectrumAwareEnable,
+                                              &RoutingProtocol::GetSpectrumAwareEnable),
+                          MakeBooleanChecker())
+            .AddAttribute("SpectrumMetric",
+                          "Local spectrum availability reported by this node (higher is better). "
+                          "This stands in for SDR/AI channel assessment in the ns-3 prototype.",
+                          UintegerValue(1000),
+                          MakeUintegerAccessor(&RoutingProtocol::SetSpectrumMetric,
+                                               &RoutingProtocol::GetSpectrumMetric),
+                          MakeUintegerChecker<uint32_t>())
             .AddAttribute("UniformRv",
                           "Access to the underlying UniformRandomVariable",
                           StringValue("ns3::UniformRandomVariable"),
@@ -712,6 +729,7 @@ RoutingProtocol::SetIpv4(Ptr<Ipv4> ipv4)
         /*hops=*/1,
         /*nextHop=*/Ipv4Address::GetLoopback(),
         /*lifetime=*/Simulator::GetMaximumSimulationTime());
+    rt.SetSpectrumMetric(m_spectrumMetric);
     m_routingTable.AddRoute(rt);
 
     Simulator::ScheduleNow(&RoutingProtocol::Start, this);
@@ -762,6 +780,7 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
                          /*hops=*/1,
                          /*nextHop=*/iface.GetBroadcast(),
                          /*lifetime=*/Simulator::GetMaximumSimulationTime());
+    rt.SetSpectrumMetric(m_spectrumMetric);
     m_routingTable.AddRoute(rt);
 
     if (l3->GetInterface(i)->GetArpCache())
@@ -884,6 +903,7 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
                                  /*hops=*/1,
                                  /*nextHop=*/iface.GetBroadcast(),
                                  /*lifetime=*/Simulator::GetMaximumSimulationTime());
+            rt.SetSpectrumMetric(m_spectrumMetric);
             m_routingTable.AddRoute(rt);
         }
     }
@@ -949,6 +969,7 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
                                  /*hops=*/1,
                                  /*nextHop=*/iface.GetBroadcast(),
                                  /*lifetime=*/Simulator::GetMaximumSimulationTime());
+            rt.SetSpectrumMetric(m_spectrumMetric);
             m_routingTable.AddRoute(rt);
         }
         if (m_socketAddresses.empty())
@@ -1049,6 +1070,7 @@ RoutingProtocol::SendRequest(Ipv4Address dst)
     // Create RREQ header
     RreqHeader rreqHeader;
     rreqHeader.SetDst(dst);
+    rreqHeader.SetSpectrumMetric(m_spectrumMetric);
 
     RoutingTableEntry rt;
     // Using the Hop field in Routing Table to manage the expanding ring search
@@ -1126,6 +1148,11 @@ RoutingProtocol::SendRequest(Ipv4Address dst)
         Ipv4InterfaceAddress iface = j->second;
 
         rreqHeader.SetOrigin(iface.GetLocal());
+        NS_LOG_INFO("AODV_TRACE node=" << m_ipv4->GetObject<Node>()->GetId()
+                                         << " type=RREQ action=send id=" << m_requestId
+                                         << " source=" << iface.GetLocal()
+                                         << " destination=" << dst << " hops=0 metric="
+                                         << rreqHeader.GetSpectrumMetric());
         m_rreqIdCache.IsDuplicate(iface.GetLocal(), m_requestId);
 
         Ptr<Packet> packet = Create<Packet>();
@@ -1285,6 +1312,7 @@ RoutingProtocol::UpdateRouteToNeighbor(Ipv4Address sender, Ipv4Address receiver)
             /*hops=*/1,
             /*nextHop=*/sender,
             /*lifetime=*/m_activeRouteTimeout);
+        newEntry.SetSpectrumMetric(m_spectrumMetric);
         m_routingTable.AddRoute(newEntry);
     }
     else
@@ -1294,6 +1322,7 @@ RoutingProtocol::UpdateRouteToNeighbor(Ipv4Address sender, Ipv4Address receiver)
             (toNeighbor.GetOutputDevice() == dev))
         {
             toNeighbor.SetLifeTime(std::max(m_activeRouteTimeout, toNeighbor.GetLifeTime()));
+            m_routingTable.Update(toNeighbor);
         }
         else
         {
@@ -1306,9 +1335,33 @@ RoutingProtocol::UpdateRouteToNeighbor(Ipv4Address sender, Ipv4Address receiver)
                 /*hops=*/1,
                 /*nextHop=*/sender,
                 /*lifetime=*/std::max(m_activeRouteTimeout, toNeighbor.GetLifeTime()));
+            newEntry.SetSpectrumMetric(m_spectrumMetric);
             m_routingTable.Update(newEntry);
         }
     }
+}
+
+uint32_t
+RoutingProtocol::CombineSpectrumMetric(uint32_t advertised) const
+{
+    if (!m_enableSpectrumAware)
+    {
+        return advertised;
+    }
+    return std::min(advertised, m_spectrumMetric);
+}
+
+bool
+RoutingProtocol::GetRouteSpectrumMetric(Ipv4Address destination, uint32_t& metric, uint16_t& hops)
+{
+    RoutingTableEntry route;
+    if (!m_routingTable.LookupRoute(destination, route))
+    {
+        return false;
+    }
+    metric = route.GetSpectrumMetric();
+    hops = route.GetHop();
+    return true;
 }
 
 void
@@ -1317,6 +1370,16 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
     NS_LOG_FUNCTION(this);
     RreqHeader rreqHeader;
     p->RemoveHeader(rreqHeader);
+    const uint32_t metricBefore = rreqHeader.GetSpectrumMetric();
+    uint32_t pathMetric = CombineSpectrumMetric(metricBefore);
+    rreqHeader.SetSpectrumMetric(pathMetric);
+    NS_LOG_INFO("AODV_TRACE node=" << m_ipv4->GetObject<Node>()->GetId()
+                                     << " type=RREQ action=receive id=" << rreqHeader.GetId()
+                                     << " source=" << rreqHeader.GetOrigin()
+                                     << " destination=" << rreqHeader.GetDst()
+                                     << " hops=" << unsigned(rreqHeader.GetHopCount())
+                                     << " metric_before=" << metricBefore
+                                     << " metric_after=" << pathMetric << " from=" << src);
 
     // A node ignores all RREQs received from any node in its blacklist
     RoutingTableEntry toPrev;
@@ -1332,20 +1395,31 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
     uint32_t id = rreqHeader.GetId();
     Ipv4Address origin = rreqHeader.GetOrigin();
 
-    /*
-     *  Node checks to determine whether it has received a RREQ with the same Originator IP Address
-     * and RREQ ID. If such a RREQ has been received, the node silently discards the newly received
-     * RREQ.
-     */
-    if (m_rreqIdCache.IsDuplicate(origin, id))
-    {
-        NS_LOG_DEBUG("Ignoring RREQ due to duplicate");
-        return;
-    }
-
     // Increment RREQ hop count
     uint8_t hop = rreqHeader.GetHopCount() + 1;
     rreqHeader.SetHopCount(hop);
+
+    /*
+     *  Node checks to determine whether it has received a RREQ with the same Originator IP Address
+     * and RREQ ID. If such a RREQ has been received, the node silently discards the newly received
+     * RREQ. Spectrum-aware mode may accept a later copy that improves the reverse-route metric
+     * without increasing hop count, so the destination can reply on the cleaner path.
+     */
+    bool duplicate = m_rreqIdCache.IsDuplicate(origin, id);
+    if (duplicate)
+    {
+        RoutingTableEntry existingToOrigin;
+        bool betterSpectrumCopy =
+            m_enableSpectrumAware && m_routingTable.LookupRoute(origin, existingToOrigin) &&
+            (pathMetric > existingToOrigin.GetSpectrumMetric()) &&
+            (hop <= existingToOrigin.GetHop());
+        if (!betterSpectrumCopy)
+        {
+            NS_LOG_DEBUG("Ignoring RREQ due to duplicate");
+            return;
+        }
+        NS_LOG_LOGIC("Accept duplicate RREQ with better spectrum metric " << pathMetric);
+    }
 
     /*
      *  When the reverse route is created or updated, the following actions on the route are also
@@ -1371,6 +1445,7 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
             /*hops=*/hop,
             /*nextHop=*/src,
             /*lifetime=*/Time(2 * m_netTraversalTime - 2 * hop * m_nodeTraversalTime));
+        newEntry.SetSpectrumMetric(pathMetric);
         m_routingTable.AddRoute(newEntry);
     }
     else
@@ -1391,6 +1466,7 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
         toOrigin.SetOutputDevice(m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(receiver)));
         toOrigin.SetInterface(m_ipv4->GetAddress(m_ipv4->GetInterfaceForAddress(receiver), 0));
         toOrigin.SetHop(hop);
+        toOrigin.SetSpectrumMetric(pathMetric);
         toOrigin.SetLifeTime(std::max(Time(2 * m_netTraversalTime - 2 * hop * m_nodeTraversalTime),
                                       toOrigin.GetLifeTime()));
         m_routingTable.Update(toOrigin);
@@ -1410,6 +1486,7 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
                                    1,
                                    src,
                                    m_activeRouteTimeout);
+        newEntry.SetSpectrumMetric(m_spectrumMetric);
         m_routingTable.AddRoute(newEntry);
     }
     else
@@ -1496,6 +1573,12 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
         ttl.SetTtl(tag.GetTtl() - 1);
         packet->AddPacketTag(ttl);
         packet->AddHeader(rreqHeader);
+        NS_LOG_INFO("AODV_TRACE node=" << m_ipv4->GetObject<Node>()->GetId()
+                                         << " type=RREQ action=forward id=" << rreqHeader.GetId()
+                                         << " source=" << rreqHeader.GetOrigin()
+                                         << " destination=" << rreqHeader.GetDst()
+                                         << " hops=" << unsigned(rreqHeader.GetHopCount())
+                                         << " metric=" << rreqHeader.GetSpectrumMetric());
         TypeHeader tHeader(AODVTYPE_RREQ);
         packet->AddHeader(tHeader);
         // Send to all-hosts broadcast if on /32 addr, subnet-directed otherwise
@@ -1537,6 +1620,13 @@ RoutingProtocol::SendReply(const RreqHeader& rreqHeader, const RoutingTableEntry
                           /*dstSeqNo=*/m_seqNo,
                           /*origin=*/toOrigin.GetDestination(),
                           /*lifetime=*/m_myRouteTimeout);
+    rrepHeader.SetSpectrumMetric(rreqHeader.GetSpectrumMetric());
+    NS_LOG_INFO("AODV_TRACE node=" << m_ipv4->GetObject<Node>()->GetId()
+                                     << " type=RREP action=send source="
+                                     << rrepHeader.GetOrigin() << " destination="
+                                     << rrepHeader.GetDst() << " hops="
+                                     << unsigned(rrepHeader.GetHopCount()) << " metric="
+                                     << rrepHeader.GetSpectrumMetric());
     Ptr<Packet> packet = Create<Packet>();
     SocketIpTtlTag tag;
     tag.SetTtl(toOrigin.GetHop());
@@ -1561,6 +1651,17 @@ RoutingProtocol::SendReplyByIntermediateNode(RoutingTableEntry& toDst,
                           /*dstSeqNo=*/toDst.GetSeqNo(),
                           /*origin=*/toOrigin.GetDestination(),
                           /*lifetime=*/toDst.GetLifeTime());
+    // The returned route consists of the RREQ path from the origin to this
+    // intermediate node and the cached route from here to the destination.
+    // Preserve the bottleneck across both segments.
+    rrepHeader.SetSpectrumMetric(
+        std::min(toOrigin.GetSpectrumMetric(), toDst.GetSpectrumMetric()));
+    NS_LOG_INFO("AODV_TRACE node=" << m_ipv4->GetObject<Node>()->GetId()
+                                     << " type=RREP action=intermediate-send source="
+                                     << rrepHeader.GetOrigin() << " destination="
+                                     << rrepHeader.GetDst() << " hops="
+                                     << unsigned(rrepHeader.GetHopCount()) << " metric="
+                                     << rrepHeader.GetSpectrumMetric());
     /* If the node we received a RREQ for is a neighbor we are
      * probably facing a unidirectional link... Better request a RREP-ack
      */
@@ -1598,6 +1699,8 @@ RoutingProtocol::SendReplyByIntermediateNode(RoutingTableEntry& toDst,
                                  /*dstSeqNo=*/toOrigin.GetSeqNo(),
                                  /*origin=*/toDst.GetDestination(),
                                  /*lifetime=*/toOrigin.GetLifeTime());
+        gratRepHeader.SetSpectrumMetric(
+            std::min(toOrigin.GetSpectrumMetric(), toDst.GetSpectrumMetric()));
         Ptr<Packet> packetToDst = Create<Packet>();
         SocketIpTtlTag gratTag;
         gratTag.SetTtl(toDst.GetHop());
@@ -1650,6 +1753,13 @@ RoutingProtocol::RecvReply(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address send
         return;
     }
 
+    NS_LOG_INFO("AODV_TRACE node=" << m_ipv4->GetObject<Node>()->GetId()
+                                     << " type=RREP action=receive source="
+                                     << rrepHeader.GetOrigin() << " destination=" << dst
+                                     << " hops=" << unsigned(rrepHeader.GetHopCount())
+                                     << " metric=" << rrepHeader.GetSpectrumMetric()
+                                     << " from=" << sender);
+
     /*
      * If the route table entry to the destination is created or updated, then the following actions
      * occur:
@@ -1673,6 +1783,7 @@ RoutingProtocol::RecvReply(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address send
         /*hops=*/hop,
         /*nextHop=*/sender,
         /*lifetime=*/rrepHeader.GetLifeTime());
+    newEntry.SetSpectrumMetric(rrepHeader.GetSpectrumMetric());
     RoutingTableEntry toDst;
     if (m_routingTable.LookupRoute(dst, toDst))
     {
@@ -1691,7 +1802,13 @@ RoutingProtocol::RecvReply(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address send
 
             // (iv) the sequence numbers are the same, and the New Hop Count is smaller than the
             // hop count in route table entry.
-            (rrepHeader.GetDstSeqno() == toDst.GetSeqNo() && hop < toDst.GetHop()))
+            (rrepHeader.GetDstSeqno() == toDst.GetSeqNo() && hop < toDst.GetHop()) ||
+
+            // (v) for equal sequence numbers and hop counts, spectrum-aware mode prefers the
+            // route with the higher bottleneck metric.
+            (m_enableSpectrumAware && rrepHeader.GetDstSeqno() == toDst.GetSeqNo() &&
+             toDst.GetFlag() == VALID && hop == toDst.GetHop() &&
+             rrepHeader.GetSpectrumMetric() > toDst.GetSpectrumMetric()))
         {
             m_routingTable.Update(newEntry);
         }
@@ -1806,6 +1923,7 @@ RoutingProtocol::ProcessHello(const RrepHeader& rrepHeader, Ipv4Address receiver
             /*hops=*/1,
             /*nextHop=*/rrepHeader.GetDst(),
             /*lifetime=*/rrepHeader.GetLifeTime());
+        newEntry.SetSpectrumMetric(CombineSpectrumMetric(rrepHeader.GetSpectrumMetric()));
         m_routingTable.AddRoute(newEntry);
     }
     else
@@ -1819,6 +1937,7 @@ RoutingProtocol::ProcessHello(const RrepHeader& rrepHeader, Ipv4Address receiver
         toNeighbor.SetInterface(m_ipv4->GetAddress(m_ipv4->GetInterfaceForAddress(receiver), 0));
         toNeighbor.SetHop(1);
         toNeighbor.SetNextHop(rrepHeader.GetDst());
+        toNeighbor.SetSpectrumMetric(CombineSpectrumMetric(rrepHeader.GetSpectrumMetric()));
         m_routingTable.Update(toNeighbor);
     }
     if (m_enableHello)
@@ -1991,6 +2110,7 @@ RoutingProtocol::SendHello()
                                /*dstSeqNo=*/m_seqNo,
                                /*origin=*/iface.GetLocal(),
                                /*lifetime=*/Time(m_allowedHelloLoss * m_helloInterval));
+        helloHeader.SetSpectrumMetric(m_spectrumMetric);
         Ptr<Packet> packet = Create<Packet>();
         SocketIpTtlTag tag;
         tag.SetTtl(1);

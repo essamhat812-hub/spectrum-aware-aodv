@@ -46,6 +46,7 @@ RoutingTableEntry::RoutingTableEntry(Ptr<NetDevice> dev,
       m_validSeqNo(vSeqNo),
       m_seqNo(seqNo),
       m_hops(hops),
+      m_spectrumMetric(0),
       m_lifeTime(lifetime + Simulator::Now()),
       m_iface(iface),
       m_flag(VALID),
@@ -204,7 +205,8 @@ RoutingTableEntry::Print(Ptr<OutputStreamWrapper> stream, Time::Unit unit /* = T
     }
 
     *os << std::setw(16) << expire.str();
-    *os << m_hops << std::endl;
+    *os << std::setw(8) << m_hops;
+    *os << std::setw(12) << m_spectrumMetric << std::endl;
     // Restore the previous ostream state
     (*os).copyfmt(oldState);
 }
@@ -479,7 +481,8 @@ RoutingTable::Print(Ptr<OutputStreamWrapper> stream, Time::Unit unit /* = Time::
     *os << std::setw(16) << "Interface";
     *os << std::setw(16) << "Flag";
     *os << std::setw(16) << "Expire";
-    *os << "Hops" << std::endl;
+    *os << std::setw(8) << "Hops";
+    *os << std::setw(12) << "SpectrumMetric" << std::endl;
     for (auto i = table.begin(); i != table.end(); ++i)
     {
         i->second.Print(stream, unit);

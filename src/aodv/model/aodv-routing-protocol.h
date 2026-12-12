@@ -183,6 +183,50 @@ class RoutingProtocol : public Ipv4RoutingProtocol
     }
 
     /**
+     * Enable spectrum-aware route evaluation (project extension).
+     * Sequence numbers and loop prevention stay as in RFC 3561.
+     * When enabled, equal-sequence routes prefer a higher path spectrum metric.
+     */
+    void SetSpectrumAwareEnable(bool f)
+    {
+        m_enableSpectrumAware = f;
+    }
+
+    /**
+     * @return true if spectrum-aware route evaluation is enabled
+     */
+    bool GetSpectrumAwareEnable() const
+    {
+        return m_enableSpectrumAware;
+    }
+
+    /**
+     * Set this node's local spectrum availability (simulates SDR/AI output).
+     * Higher values mean a cleaner/more available channel at this node.
+     */
+    void SetSpectrumMetric(uint32_t metric)
+    {
+        m_spectrumMetric = metric;
+    }
+
+    /**
+     * @return this node's local spectrum availability metric
+     */
+    uint32_t GetSpectrumMetric() const
+    {
+        return m_spectrumMetric;
+    }
+
+    /**
+     * Read the metric and hop count of a route for experiment diagnostics.
+     * @param destination route destination
+     * @param metric output path spectrum metric
+     * @param hops output hop count
+     * @return true if a route-table entry exists
+     */
+    bool GetRouteSpectrumMetric(Ipv4Address destination, uint32_t& metric, uint16_t& hops);
+
+    /**
      * Assign a fixed random variable stream number to the random variables
      * used by this model.  Return the number of streams (possibly zero) that
      * have been assigned.
@@ -249,6 +293,16 @@ class RoutingProtocol : public Ipv4RoutingProtocol
                              ///< originated route discovery.
     bool m_enableHello;      ///< Indicates whether a hello messages enable
     bool m_enableBroadcast;  ///< Indicates whether a a broadcast data packets forwarding enable
+    bool m_enableSpectrumAware; ///< Use path spectrum metric after RFC sequence/hop rules
+    uint32_t m_spectrumMetric;  ///< Local spectrum availability (higher is better)
+
+    /**
+     * Combine an advertised path metric with this node's local observation.
+     * The path metric is the bottleneck (minimum) along the route.
+     * @param advertised metric received in RREQ
+     * @return updated path metric
+     */
+    uint32_t CombineSpectrumMetric(uint32_t advertised) const;
 
     /// IP protocol
     Ptr<Ipv4> m_ipv4;

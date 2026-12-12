@@ -171,6 +171,7 @@ struct RreqHeaderTest : public TestCase
                      /*dstSeqNo*/ 40,
                      /*origin*/ Ipv4Address("4.3.2.1"),
                      /*originSeqNo*/ 10);
+        h.SetSpectrumMetric(300);
         NS_TEST_EXPECT_MSG_EQ(h.GetGratuitousRrep(), false, "trivial");
         NS_TEST_EXPECT_MSG_EQ(h.GetDestinationOnly(), false, "trivial");
         NS_TEST_EXPECT_MSG_EQ(h.GetHopCount(), 6, "trivial");
@@ -203,8 +204,9 @@ struct RreqHeaderTest : public TestCase
         p->AddHeader(h);
         RreqHeader h2;
         uint32_t bytes = p->RemoveHeader(h2);
-        NS_TEST_EXPECT_MSG_EQ(bytes, 23, "RREP is 23 bytes long");
+        NS_TEST_EXPECT_MSG_EQ(bytes, 27, "RREQ including SpectrumMetric is 27 bytes long");
         NS_TEST_EXPECT_MSG_EQ(h, h2, "Round trip serialization works");
+        NS_TEST_EXPECT_MSG_EQ(h2.GetSpectrumMetric(), 300, "SpectrumMetric survives serialization");
     }
 };
 
@@ -228,6 +230,7 @@ struct RrepHeaderTest : public TestCase
                      /*dstSeqNo*/ 2,
                      /*origin*/ Ipv4Address("4.3.2.1"),
                      /*lifetime*/ Seconds(3));
+        h.SetSpectrumMetric(300);
         NS_TEST_EXPECT_MSG_EQ(h.GetPrefixSize(), 0, "trivial");
         NS_TEST_EXPECT_MSG_EQ(h.GetHopCount(), 12, "trivial");
         NS_TEST_EXPECT_MSG_EQ(h.GetDst(), Ipv4Address("1.2.3.4"), "trivial");
@@ -252,6 +255,7 @@ struct RrepHeaderTest : public TestCase
         NS_TEST_EXPECT_MSG_EQ(h.GetHopCount(), 15, "trivial");
 
         h.SetHello(Ipv4Address("10.0.0.2"), 9, Seconds(15));
+        h.SetSpectrumMetric(300);
         NS_TEST_EXPECT_MSG_EQ(h.GetDst(), h.GetOrigin(), "trivial");
         NS_TEST_EXPECT_MSG_EQ(h.GetDstSeqno(), 9, "trivial");
         NS_TEST_EXPECT_MSG_EQ(h.GetLifeTime(), Seconds(15), "trivial");
@@ -260,8 +264,9 @@ struct RrepHeaderTest : public TestCase
         p->AddHeader(h);
         RrepHeader h2;
         uint32_t bytes = p->RemoveHeader(h2);
-        NS_TEST_EXPECT_MSG_EQ(bytes, 19, "RREP is 19 bytes long");
+        NS_TEST_EXPECT_MSG_EQ(bytes, 23, "RREP including SpectrumMetric is 23 bytes long");
         NS_TEST_EXPECT_MSG_EQ(h, h2, "Round trip serialization works");
+        NS_TEST_EXPECT_MSG_EQ(h2.GetSpectrumMetric(), 300, "SpectrumMetric survives serialization");
     }
 };
 

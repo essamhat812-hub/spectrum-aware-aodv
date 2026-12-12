@@ -249,6 +249,24 @@ class RoutingTableEntry
         return m_hops;
     }
 
+
+    /**
+     * Set the path spectrum availability metric stored with this route.
+     * @param metric the bottleneck spectrum metric
+     */
+    void SetSpectrumMetric(uint32_t metric)
+    {
+        m_spectrumMetric = metric;
+    }
+
+    /**
+     * @return the path spectrum availability metric
+     */
+    uint32_t GetSpectrumMetric() const
+    {
+        return m_spectrumMetric;
+    }
+
     /**
      * Set the lifetime
      * @param lt The lifetime
@@ -374,6 +392,8 @@ class RoutingTableEntry
     uint32_t m_seqNo;
     /// Hop Count (number of hops needed to reach destination)
     uint16_t m_hops;
+    /// Spectrum availability metric for this route (higher is better)
+    uint32_t m_spectrumMetric;
     /**
      * @brief Expiration or deletion time of the route
      * Lifetime field in the routing table plays dual role:
